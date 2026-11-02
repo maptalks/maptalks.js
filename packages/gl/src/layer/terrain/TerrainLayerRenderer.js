@@ -355,14 +355,14 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         if (!renderer) {
             return;
         }
-        const id = skinLayer.getId();
+        const skinLayerId = skinLayer.getId();
         const layerSkinImages = [];
         for (let i = 0; i < terrainTiles.length; i++) {
             const { info, image } = terrainTiles[i];
             this._prepareMask(info, image);
             this._debugTile(info, 'renderChildTerrainSkin');
-            if (this._prepareChildTerrainSkin(id, info, image, skinImagesToDel)) {
-                const skinImages = image.skinImages[id];
+            if (this._prepareChildTerrainSkin(skinLayerId, info, image, skinImagesToDel)) {
+                const skinImages = image.skinImages[skinLayerId];
                 for (let j = 0; j < skinImages.length; j++) {
                     const tileId = skinImages[j].tile.info.id;
 
