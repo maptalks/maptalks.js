@@ -149,6 +149,11 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             }
         }
         this._createMesh(tileImage, tileInfo);
+        const skinLayers = this.layer.getSkinLayers();
+        for (let i = 0; i < skinLayers.length; i++) {
+            this._prepareChildTerrainSkin(skinLayers[i].getId(), tileInfo, tileImage);
+        }
+        tileImage.skinOrder = skinLayers.map(layer => layer.getId()).join(',');
         super.consumeTile(tileImage, tileInfo);
         this._recenterMapOnTerrain(tileInfo);
     }
