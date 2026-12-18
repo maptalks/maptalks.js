@@ -218,25 +218,27 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         this._newTerrainTileCounter = 0;
         const skinCount = this.layer.getSkinCount();
         const visitedSkinTiles = new Set();
+        const drawMissedTiles = missedTiles ? missedTiles.slice() : [];
         if (incompleteTiles && incompleteTiles.length) {
-            pushIn(missedTiles, incompleteTiles.map(t => t.info));
+            pushIn(drawMissedTiles, incompleteTiles.map(t => t.info));
             for (let i = 0; i < skinCount; i++) {
                 this._renderChildTerrainSkin(i, incompleteTiles, visitedSkinTiles, skinImagesToDel);
             }
         }
         //TODO tiles中如果存在empty瓦片，且sourceZoom精度不够的，可以重新切分精度更高的数据
-        const tempTiles = this._getTempTilesForMissed(missedTiles, skinImagesToDel);
-        pushIn(tiles, tempTiles);
+        const tempTiles = this._getTempTilesForMissed(drawMissedTiles, skinImagesToDel);
+        const drawTiles = tiles.slice();
+        pushIn(drawTiles, tempTiles);
         // this._tempTilesPool.shrink();
 
         // 集中对每个SkinLayer调用renderTerrainSkin，减少 program 的切换开销
-        this._debugTile(tiles, 'drawTiles');
+        this._debugTile(drawTiles, 'drawTiles');
         for (let i = 0; i < skinCount; i++) {
-            this._renderChildTerrainSkin(i, tiles, visitedSkinTiles, skinImagesToDel);
+            this._renderChildTerrainSkin(i, drawTiles, visitedSkinTiles, skinImagesToDel);
         }
 
-        for (let i = 0; i < tiles.length; i++) {
-            this._renderTerrainMeshSkin(tiles[i].info, tiles[i].image);
+        for (let i = 0; i < drawTiles.length; i++) {
+            this._renderTerrainMeshSkin(drawTiles[i].info, drawTiles[i].image);
         }
 
         for (let i = 0; i < skinImagesToDel.length; i++) {
@@ -249,7 +251,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
 
         this._clearCachdeSkinImages();
-        return super._drawTiles(...arguments);
+        return super._drawTiles(drawTiles, parentTiles, childTiles, placeholders, context, missedTiles, incompleteTiles);
     }
 
     _getTempTilesForMissed(missedTiles, skinImagesToDel) {
