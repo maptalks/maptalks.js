@@ -33,6 +33,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
     }
 
     getTempTileOnLoading(tileInfo, tile) {
+        tile.info = tileInfo;
         if (tile.image && !tile.image.reset) {
             return tile;
         }
@@ -44,7 +45,6 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
         delete tile.image.reset;
         tile.current = true;
-        tile.info = tileInfo;
         extend(tile.image, tempTerrain);
         this._createMesh(tile.image, tileInfo);
         return tile;
