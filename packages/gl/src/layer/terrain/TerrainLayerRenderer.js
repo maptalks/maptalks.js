@@ -33,6 +33,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
     }
 
     getTempTileOnLoading(tileInfo, tile) {
+        tile.info = tileInfo;
         if (tile.image && !tile.image.reset) {
             return tile;
         }
@@ -44,7 +45,6 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
         delete tile.image.reset;
         tile.current = true;
-        tile.info = tileInfo;
         extend(tile.image, tempTerrain);
         this._createMesh(tile.image, tileInfo);
         return tile;
@@ -80,6 +80,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             }
         }
         delete image.sourceZoom;
+        delete image.parentZoom;
         delete image.skinImages;
         delete image.skinStatus;
         delete image.skinTileIds;
@@ -90,32 +91,45 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
     }
 
-    _createTerrainFromParent(tile, parentTile) {
+    _findAvailableTerrainParent(tile, parentTile) {
         parentTile = parentTile || this.findParentTile(tile);
         while (parentTile && parentTile.image && (parentTile.image.sourceZoom === -1 || parentTile.image.originalError)) {
             parentTile = this.findParentTile(parentTile.info);
         }
+        return parentTile;
+    }
+
+    _isTempTerrainOutdated(tileInfo, image) {
+        const parentTile = this._findAvailableTerrainParent(tileInfo);
+        const parentZoom = parentTile ? parentTile.info.z : -1;
+        return parentZoom > (image.parentZoom === undefined ? -1 : image.parentZoom);
+    }
+
+    _createTerrainFromParent(tile, parentTile) {
+        parentTile = this._findAvailableTerrainParent(tile, parentTile);
         const res = tile.res;
         const error = this.getMap().pointAtResToDistance(1, 1, res);
         const clipped = parentTile && parentTile.image && parentTile.image.data && this._clipParentTerrain(parentTile, tile);
         const heights = clipped && clipped.data;
         const sourceZoom = heights && parentTile.image.sourceZoom !== -1 ? parentTile.info.z : -1;
+        const parentZoom = parentTile ? parentTile.info.z : -1;
         if (!heights || heights.width <= 1) {
             // find sibling tile's minAltitude
             const minAltitude = this._findTileMinAltitude(tile, parentTile);
-            return { data: createEmtpyTerrainHeights(minAltitude || 0, 5), minAltitude, mesh: EMPTY_TERRAIN_GEO, sourceZoom };
+            return { data: createEmtpyTerrainHeights(minAltitude || 0, 5), minAltitude, mesh: EMPTY_TERRAIN_GEO, sourceZoom, parentZoom };
         }
         const terrainWidth = heights.width;
         const errorScale = this.layer._getErrorScale(tile.z);
         const hasSkirts = this.layer.options['hasSkirts'];
         const mesh = createMartiniData(error * errorScale, heights.data, terrainWidth, hasSkirts);
 
-        return { data: heights, mesh, sourceZoom, image: clipped.image };
+        return { data: heights, mesh, sourceZoom, image: clipped.image, parentZoom };
     }
 
     _findTileMinAltitude(tile, parentTile) {
-        if (parentTile && parentTile.minAltitude) {
-            return parentTile.minAltitude;
+        const parentInfo = parentTile && parentTile.info;
+        if (parentInfo && !isNil(parentInfo.minAltitude)) {
+            return parentInfo.minAltitude;
         }
         const { idx, idy, z } = tile;
         for (let i = -1; i <= 1; i++) {
@@ -126,7 +140,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
                 const id = this.layer.getTileId(idx + i, idy + j, z);
                 const tileInfoCache = this.layer.tileInfoCache;
                 const info = tileInfoCache && tileInfoCache.get(id);
-                if (info && info.minAltitude) {
+                if (info && !isNil(info.minAltitude)) {
                     return info.minAltitude;
                 }
             }
@@ -149,12 +163,21 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             }
         }
         this._createMesh(tileImage, tileInfo);
+        const skinLayers = this.layer.getSkinLayers();
+        for (let i = 0; i < skinLayers.length; i++) {
+            this._prepareChildTerrainSkin(skinLayers[i].getId(), tileInfo, tileImage);
+        }
+        tileImage.skinOrder = skinLayers.map(layer => layer.getId()).join(',');
         super.consumeTile(tileImage, tileInfo);
         this._recenterMapOnTerrain(tileInfo);
     }
 
     _createMesh(tileImage, tileInfo) {
         if (tileImage && tileImage.mesh) {
+            if (tileImage.terrainMesh) {
+                this._painter.deleteMesh(tileImage.terrainMesh);
+                delete tileImage.terrainMesh;
+            }
             // console.log(tileImage,tileInfo);
             tileImage.terrainMesh = this._painter.createTerrainMesh(tileInfo, tileImage);
             tileInfo.minAltitude = tileImage.data.min;
@@ -213,25 +236,34 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         this._newTerrainTileCounter = 0;
         const skinCount = this.layer.getSkinCount();
         const visitedSkinTiles = new Set();
+        const drawMissedTiles = missedTiles ? missedTiles.slice() : [];
         if (incompleteTiles && incompleteTiles.length) {
-            pushIn(missedTiles, incompleteTiles.map(t => t.info));
+            pushIn(drawMissedTiles, incompleteTiles.map(t => t.info));
             for (let i = 0; i < skinCount; i++) {
                 this._renderChildTerrainSkin(i, incompleteTiles, visitedSkinTiles, skinImagesToDel);
             }
+            const skinOrder = this.layer.getSkinLayers().map(layer => layer.getId()).join(',');
+            for (let i = 0; i < incompleteTiles.length; i++) {
+                const image = incompleteTiles[i] && incompleteTiles[i].image;
+                if (image) {
+                    image.skinOrder = skinOrder;
+                }
+            }
         }
         //TODO tiles中如果存在empty瓦片，且sourceZoom精度不够的，可以重新切分精度更高的数据
-        const tempTiles = this._getTempTilesForMissed(missedTiles, skinImagesToDel);
-        pushIn(tiles, tempTiles);
+        const tempTiles = this._getTempTilesForMissed(drawMissedTiles, skinImagesToDel);
+        const drawTiles = tiles.slice();
+        pushIn(drawTiles, tempTiles);
         // this._tempTilesPool.shrink();
 
         // 集中对每个SkinLayer调用renderTerrainSkin，减少 program 的切换开销
-        this._debugTile(tiles, 'drawTiles');
+        this._debugTile(drawTiles, 'drawTiles');
         for (let i = 0; i < skinCount; i++) {
-            this._renderChildTerrainSkin(i, tiles, visitedSkinTiles, skinImagesToDel);
+            this._renderChildTerrainSkin(i, drawTiles, visitedSkinTiles, skinImagesToDel);
         }
 
-        for (let i = 0; i < tiles.length; i++) {
-            this._renderTerrainMeshSkin(tiles[i].info, tiles[i].image);
+        for (let i = 0; i < drawTiles.length; i++) {
+            this._renderTerrainMeshSkin(drawTiles[i].info, drawTiles[i].image);
         }
 
         for (let i = 0; i < skinImagesToDel.length; i++) {
@@ -244,7 +276,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
 
         this._clearCachdeSkinImages();
-        return super._drawTiles(...arguments);
+        return super._drawTiles(drawTiles, parentTiles, childTiles, placeholders, context, missedTiles, incompleteTiles);
     }
 
     _getTempTilesForMissed(missedTiles, skinImagesToDel) {
@@ -258,12 +290,22 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
         pool.resetCurrent(false);
 
+        const visited = new Set();
+        const missedTileInfos = [];
         for (let i = 0; i < missedTiles.length; i++) {
             const tileInfo = missedTiles[i];
+            if (!tileInfo || visited.has(tileInfo.id)) {
+                continue;
+            }
+            visited.add(tileInfo.id);
+            missedTileInfos.push(tileInfo);
             this._debugTile(tileInfo, 'getTempTilesForMissed');
             let tile;
             if (pool.has(tileInfo.id)) {
                 tile = pool.getAndRemove(tileInfo.id);
+                if (tile.image && !tile.image.reset && this._isTempTerrainOutdated(tileInfo, tile.image)) {
+                    this._resetTerrainImage(tile.info, tile.image, skinImagesToDel);
+                }
             } else {
                 tile = pool.pop();
                 if (!tile) {
@@ -278,8 +320,8 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             tempTiles.push(tile);
         }
 
-        for (let i = 0; i < missedTiles.length; i++) {
-            this.getTempTileOnLoading(missedTiles[i], tempTiles[i]);
+        for (let i = 0; i < missedTileInfos.length; i++) {
+            this.getTempTileOnLoading(missedTileInfos[i], tempTiles[i]);
         }
         return tempTiles;
     }
@@ -355,14 +397,14 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         if (!renderer) {
             return;
         }
-        const id = skinLayer.getId();
+        const skinLayerId = skinLayer.getId();
         const layerSkinImages = [];
         for (let i = 0; i < terrainTiles.length; i++) {
             const { info, image } = terrainTiles[i];
             this._prepareMask(info, image);
             this._debugTile(info, 'renderChildTerrainSkin');
-            if (this._prepareChildTerrainSkin(id, info, image, skinImagesToDel)) {
-                const skinImages = image.skinImages[id];
+            if (this._prepareChildTerrainSkin(skinLayerId, info, image, skinImagesToDel)) {
+                const skinImages = image.skinImages[skinLayerId];
                 for (let j = 0; j < skinImages.length; j++) {
                     const tileId = skinImages[j].tile.info.id;
 
@@ -441,9 +483,12 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
         const status = terrainTileImage.skinStatus[skinLayerId];
 
+        // debug 模式下 skin 纹理需要绘制 debug 边框，但只需在 debug 开关状态变化时重绘一次
+        const debugChanged = (skinImages.debugRendered || false) !== !!isInDebug;
+
         const isLayerAskToRefresh = renderer.needToRefreshTerrainTileOnZooming && renderer.needToRefreshTerrainTileOnZooming();
         const needRefreshTerrainTile = isAnimating || isLayerAskToRefresh && terrainTileImage.renderedZoom !== map.getZoom();
-        if (!isInDebug && status && !needRefreshTerrainTile) {
+        if (!debugChanged && status && !needRefreshTerrainTile) {
             return false;
         }
 
@@ -507,13 +552,14 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         if (!tiles.length) {
             skinImages.currentSkins.clear();
             terrainTileImage.skinImages[skinLayerId] = [];
+            terrainTileImage.skinImages[skinLayerId].debugRendered = !!isInDebug;
             // this._clearPrevSkinImages(terrainTileInfo, terrainTileImage, prevSkins, null, skinImagesToDel);
             return false;
 
         }
 
         const ids = tiles.map(t => t.info.id).join();
-        if (isSameVersion && !isInDebug && !needRefreshTerrainTile && !skinImageRetired && skinImages.tileIds === ids) {
+        if (isSameVersion && !debugChanged && !needRefreshTerrainTile && !skinImageRetired && skinImages.tileIds === ids) {
             return false;
         }
         skinImages.tileIds = ids;
@@ -555,6 +601,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             this._newTerrainTileCounter++;
         }
         terrainTileImage.skinImages[skinLayerId] = skinImages;
+        skinImages.debugRendered = !!isInDebug;
 
         skinLayer.fire('renderterrainskin', { tile: terrainTileInfo, skinTiles: tiles });
         if (complete) {
@@ -611,7 +658,10 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         if (!isSkinReady) {
             delete terrainTileImage.renderedZoom;
         }
-        const needRefreshSkins = this._needRefreshTerrainSkins(terrainTileImage.renderedZoom);
+        // debug 开关变化时，需要重绘一次 skin FBO 以显示或移除 debug 边框
+        const isInDebug = !!this.layer.options['debug'];
+        const debugChanged = (terrainTileImage.debugRendered || false) !== isInDebug;
+        const needRefreshSkins = debugChanged || this._needRefreshTerrainSkins(terrainTileImage.renderedZoom);
         if (!needRefreshSkins) {
             return;
         }
@@ -719,6 +769,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
         if (isSkinReady) {
             terrainTileImage.renderedZoom = map.getZoom();
+            terrainTileImage.debugRendered = isInDebug;
         }
     }
 
@@ -1188,6 +1239,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         delete image.mask;
         delete image.skinStatus;
         delete image.skinTileIds;
+        delete image.parentZoom;
         delete image.terrainMesh;
         delete image.image;
         delete image.data;
