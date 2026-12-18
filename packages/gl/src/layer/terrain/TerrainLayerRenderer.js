@@ -127,8 +127,9 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
     }
 
     _findTileMinAltitude(tile, parentTile) {
-        if (parentTile && parentTile.minAltitude) {
-            return parentTile.minAltitude;
+        const parentInfo = parentTile && parentTile.info;
+        if (parentInfo && !isNil(parentInfo.minAltitude)) {
+            return parentInfo.minAltitude;
         }
         const { idx, idy, z } = tile;
         for (let i = -1; i <= 1; i++) {
@@ -139,7 +140,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
                 const id = this.layer.getTileId(idx + i, idy + j, z);
                 const tileInfoCache = this.layer.tileInfoCache;
                 const info = tileInfoCache && tileInfoCache.get(id);
-                if (info && info.minAltitude) {
+                if (info && !isNil(info.minAltitude)) {
                     return info.minAltitude;
                 }
             }
