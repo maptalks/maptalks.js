@@ -265,8 +265,15 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
         pool.resetCurrent(false);
 
+        const visited = new Set();
+        const missedTileInfos = [];
         for (let i = 0; i < missedTiles.length; i++) {
             const tileInfo = missedTiles[i];
+            if (!tileInfo || visited.has(tileInfo.id)) {
+                continue;
+            }
+            visited.add(tileInfo.id);
+            missedTileInfos.push(tileInfo);
             this._debugTile(tileInfo, 'getTempTilesForMissed');
             let tile;
             if (pool.has(tileInfo.id)) {
@@ -285,8 +292,8 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             tempTiles.push(tile);
         }
 
-        for (let i = 0; i < missedTiles.length; i++) {
-            this.getTempTileOnLoading(missedTiles[i], tempTiles[i]);
+        for (let i = 0; i < missedTileInfos.length; i++) {
+            this.getTempTileOnLoading(missedTileInfos[i], tempTiles[i]);
         }
         return tempTiles;
     }
