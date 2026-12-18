@@ -160,6 +160,10 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
 
     _createMesh(tileImage, tileInfo) {
         if (tileImage && tileImage.mesh) {
+            if (tileImage.terrainMesh) {
+                this._painter.deleteMesh(tileImage.terrainMesh);
+                delete tileImage.terrainMesh;
+            }
             // console.log(tileImage,tileInfo);
             tileImage.terrainMesh = this._painter.createTerrainMesh(tileInfo, tileImage);
             tileInfo.minAltitude = tileImage.data.min;
