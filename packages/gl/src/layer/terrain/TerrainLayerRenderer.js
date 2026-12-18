@@ -80,6 +80,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             }
         }
         delete image.sourceZoom;
+        delete image.parentZoom;
         delete image.skinImages;
         delete image.skinStatus;
         delete image.skinTileIds;
@@ -90,27 +91,39 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         }
     }
 
-    _createTerrainFromParent(tile, parentTile) {
+    _findAvailableTerrainParent(tile, parentTile) {
         parentTile = parentTile || this.findParentTile(tile);
         while (parentTile && parentTile.image && (parentTile.image.sourceZoom === -1 || parentTile.image.originalError)) {
             parentTile = this.findParentTile(parentTile.info);
         }
+        return parentTile;
+    }
+
+    _isTempTerrainOutdated(tileInfo, image) {
+        const parentTile = this._findAvailableTerrainParent(tileInfo);
+        const parentZoom = parentTile ? parentTile.info.z : -1;
+        return parentZoom > (image.parentZoom === undefined ? -1 : image.parentZoom);
+    }
+
+    _createTerrainFromParent(tile, parentTile) {
+        parentTile = this._findAvailableTerrainParent(tile, parentTile);
         const res = tile.res;
         const error = this.getMap().pointAtResToDistance(1, 1, res);
         const clipped = parentTile && parentTile.image && parentTile.image.data && this._clipParentTerrain(parentTile, tile);
         const heights = clipped && clipped.data;
         const sourceZoom = heights && parentTile.image.sourceZoom !== -1 ? parentTile.info.z : -1;
+        const parentZoom = parentTile ? parentTile.info.z : -1;
         if (!heights || heights.width <= 1) {
             // find sibling tile's minAltitude
             const minAltitude = this._findTileMinAltitude(tile, parentTile);
-            return { data: createEmtpyTerrainHeights(minAltitude || 0, 5), minAltitude, mesh: EMPTY_TERRAIN_GEO, sourceZoom };
+            return { data: createEmtpyTerrainHeights(minAltitude || 0, 5), minAltitude, mesh: EMPTY_TERRAIN_GEO, sourceZoom, parentZoom };
         }
         const terrainWidth = heights.width;
         const errorScale = this.layer._getErrorScale(tile.z);
         const hasSkirts = this.layer.options['hasSkirts'];
         const mesh = createMartiniData(error * errorScale, heights.data, terrainWidth, hasSkirts);
 
-        return { data: heights, mesh, sourceZoom, image: clipped.image };
+        return { data: heights, mesh, sourceZoom, image: clipped.image, parentZoom };
     }
 
     _findTileMinAltitude(tile, parentTile) {
@@ -282,6 +295,9 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             let tile;
             if (pool.has(tileInfo.id)) {
                 tile = pool.getAndRemove(tileInfo.id);
+                if (tile.image && !tile.image.reset && this._isTempTerrainOutdated(tileInfo, tile.image)) {
+                    this._resetTerrainImage(tile.info, tile.image, skinImagesToDel);
+                }
             } else {
                 tile = pool.pop();
                 if (!tile) {
@@ -1215,6 +1231,7 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
         delete image.mask;
         delete image.skinStatus;
         delete image.skinTileIds;
+        delete image.parentZoom;
         delete image.terrainMesh;
         delete image.image;
         delete image.data;
