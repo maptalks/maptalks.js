@@ -242,6 +242,13 @@ class TerrainLayerRenderer extends MaskRendererMixin(TileLayerRendererable(Layer
             for (let i = 0; i < skinCount; i++) {
                 this._renderChildTerrainSkin(i, incompleteTiles, visitedSkinTiles, skinImagesToDel);
             }
+            const skinOrder = this.layer.getSkinLayers().map(layer => layer.getId()).join(',');
+            for (let i = 0; i < incompleteTiles.length; i++) {
+                const image = incompleteTiles[i] && incompleteTiles[i].image;
+                if (image) {
+                    image.skinOrder = skinOrder;
+                }
+            }
         }
         //TODO tiles中如果存在empty瓦片，且sourceZoom精度不够的，可以重新切分精度更高的数据
         const tempTiles = this._getTempTilesForMissed(drawMissedTiles, skinImagesToDel);
