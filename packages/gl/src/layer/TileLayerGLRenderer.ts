@@ -361,7 +361,9 @@ class TileLayerGLRenderer2 extends TexturePoolable(CanvasCompatible(TileLayerRen
             canvas.width = tileSize;
             canvas.height = tileSize;
             const ctx = canvas.getContext('2d');
-            ctx.drawImage(tile.image, 0, 0);
+            // 实际瓦片图片可能是 tileSize 的 2 倍（2x 高清图，表示同一地理范围），
+            // 需要整体缩放到 tileSize，否则只绘制左上角 1/4 造成错位
+            ctx.drawImage(tile.image, 0, 0, tileSize, tileSize);
             if (debug) {
                 const { x, y, z } = tile.info;
                 drawDebug(ctx, `${x}/${y}/${z}`, 'yellow', 1, 0, 0, tileSize, tileSize, -18);
