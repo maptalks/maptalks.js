@@ -578,8 +578,8 @@ Map.include(/** @lends Map.prototype */{
         };
     }(),
 
-    prjToContainerPointAtRes(pCoordinate, res, out, altitude) {
-        return this.prjToContainerPointAtRes(pCoordinate, res, out, altitude);
+    prjToContainerPointAtRes(pCoordinate, res = this._getResolution(), out, altitude) {
+        return this._prjToContainerPointAtRes(pCoordinate, res, out, altitude);
     },
 
     //@internal
