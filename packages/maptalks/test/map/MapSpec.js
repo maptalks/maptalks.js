@@ -130,6 +130,24 @@ describe('Map.Spec', function () {
             expect(point.x).to.be.above(300);
         });
 
+        it('prjToContainerPointAtRes uses the current resolution by default', function () {
+            var projected = map.getProjection().project(center);
+            var expected = map.prjToContainerPoint(projected);
+
+            expect(map.prjToContainerPointAtRes(projected)).to.closeTo(expected);
+        });
+
+        it('prjToContainerPointAtRes respects the output point and altitude', function () {
+            map.setPitch(40);
+            var projected = map.getProjection().project(center);
+            var zoom = map.getZoom() - 1;
+            var out = new maptalks.Point(0, 0);
+            var point = map.prjToContainerPointAtRes(projected, map.getResolution(zoom), out, 1);
+
+            expect(point).to.be(out);
+            expect(point).to.closeTo(map.prjToContainerPoint(projected, zoom, undefined, 1));
+        });
+
         it('containerPointToCoordinate', function () {
             var coord = map.containerPointToCoordinate(new maptalks.Point(0, 0));
 
